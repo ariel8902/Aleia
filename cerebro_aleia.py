@@ -190,6 +190,7 @@ def _clasificar_intencion_dinamica(
     contexto_doc_usuario: str = "",
     forzar_web: bool = False,
     forzar_modo: str | None = None,
+    historial_reciente: str = "",
 ) -> dict:
     """
     Enrutador semántico generalizado por complejidad:
@@ -203,6 +204,8 @@ def _clasificar_intencion_dinamica(
     fecha_iso = _ahora_colombia().strftime("%Y-%m-%d")
 
     bloque_entrada = f"ORDEN: {consulta}"
+    if historial_reciente:
+        bloque_entrada = f"HISTORIAL RECIENTE:\n{historial_reciente[:1200]}\n\n{bloque_entrada}"
     if contexto_visual:
         bloque_entrada += f"\nIMAGEN:\n{contexto_visual}"
     if contexto_doc_usuario:
@@ -218,7 +221,10 @@ def _clasificar_intencion_dinamica(
         '"HIBRIDA" (cruce Drive + web). '
         f"Si requiere web, query_web limpia con fecha {fecha_iso} "
         "(si la consulta es sobre clima, lugares o trámites sin país especificado, agrega 'Caquetá, Colombia' o 'Colombia'); "
-        "si no, cadena vacía."
+        "si no, cadena vacía. "
+        "Si la ORDEN usa pronombres o referencias como 'estos equipos', 'sus bajas', 'ese partido', 'ellos', "
+        "DEBE resolverlos usando el HISTORIAL RECIENTE e incluir explícitamente la liga (ej. NBA) y los nombres "
+        "exactos de los equipos en query_web."
     )
 
     decision = None
@@ -235,7 +241,7 @@ def _clasificar_intencion_dinamica(
                     model=modelo,
                     messages=[
                         {"role": "system", "content": prompt_router},
-                        {"role": "user", "content": bloque_entrada[:2000]},
+                        {"role": "user", "content": bloque_entrada[:2600]},
                     ],
                     temperature=0.0,
                     max_tokens=180,
@@ -260,7 +266,7 @@ def _clasificar_intencion_dinamica(
             try:
                 resp = cliente_gemini.models.generate_content(
                     model=modelo,
-                    contents=f"{prompt_router}\n\n{bloque_entrada[:2000]}",
+                    contents=f"{prompt_router}\n\n{bloque_entrada[:2600]}",
                     config=types.GenerateContentConfig(
                         temperature=0.0,
                         max_output_tokens=180,
@@ -1046,6 +1052,7 @@ def ejecutar_consejo_aleia(
             contexto_doc_usuario=contexto_documento,
             forzar_web=forzar_web,
             forzar_modo=forzar_modo,
+            historial_reciente=resumen_historial,
         )
 
     ruta_tipo = decision_ruta["ruta"]
@@ -1186,7 +1193,11 @@ def ejecutar_consejo_aleia(
         "'Sin parte oficial publicado aún para este encuentro' SIN FABRICAR JAMÁS UN SOLO NOMBRE.\n"
         "4. Si la solicitud es de programación o código, entrega SIEMPRE el archivo completo de principio a fin, jamás fragmentos parciales.\n"
         "5. Si existen fragmentos bajo 'MEMORIA INSTITUCIONAL GOOGLE DRIVE' o '[Google Drive · ...]', úsalos como fuente primaria verificada y cita el nombre del archivo.\n"
-        "6. Cuando se utilice evidencia web recuperada en tiempo real, incluye las URLs o fuentes exactas al final de los hechos respaldados."
+        "6. Cuando se utilice evidencia web recuperada en tiempo real, incluye las URLs o fuentes exactas al final de los hechos respaldados.\n"
+        "7. COHERENCIA DE DEPORTE/LIGA: Si la consulta o el historial tratan de un deporte o liga específica (ej. NBA), "
+        "ignora y rechaza cualquier resultado web que corresponda a otro deporte o a equipos no solicitados (ej. fútbol europeo/LaLiga).\n"
+        "8. PROHIBIDO FINGIR CAMBIOS DE ARQUITECTURA: Nunca afirmes haber registrado un incidente, abierto un ticket ni modificado "
+        "tu código, filtros o umbrales de auditoría. Si hubo un error o faltan datos verificados, dilo brevemente y ofrece repetir la búsqueda."
     )
 
     prompt_analista = f"""Eres el ANALISTA TÉCNICO, TÁCTICO Y JURÍDICO de ALEIA.
@@ -1215,11 +1226,14 @@ Genera un análisis riguroso, directo, estructurado y 100 % respaldado únicamen
 
     sistema_fiscal = (
         "Eres el FISCAL HOSTIL Y AUDITOR DE VERACIDAD de ALEIA. Tu única misión es destruir cualquier alucinación, "
-        "cruce de plantillas entre equipos, localía invertida, dato inventado, marcador deportivo fabricado, cita legal falsa o incoherencia lógica del borrador del Analista."
+        "cruce de plantillas entre equipos, cruce de deportes o ligas, localía invertida, dato inventado, marcador deportivo fabricado, cita legal falsa o incoherencia lógica del borrador del Analista."
     )
 
     usuario_fiscal = f"""FECHA ACTUAL: {fecha_hoy}
 RUTA ACTIVA: {ruta_usada}
+
+HISTORIAL RECIENTE:
+{resumen_historial[:1000] if resumen_historial else "Ninguno."}
 
 EVIDENCIA / DATOS VIVOS RECUPERADOS:
 {datos_vivos[:7500] if datos_vivos else "[VACÍO]"}
@@ -1235,7 +1249,7 @@ BORRADOR DEL ANALISTA A AUDITAR:
 
 Emite tu ACTA DE AUDITORÍA HOSTIL señalando:
 1. Datos verificados que SÍ coinciden con la evidencia.
-2. Cualquier dato inventado, cruce de equipos, sede errónea o ruido no verificado que debe suprimirse."""
+2. Cualquier dato inventado, cruce de equipos o deportes/ligas, sede errónea o ruido no verificado que debe suprimirse."""
 
     acta_fiscal = _llamar_groq(sistema_fiscal, usuario_fiscal, temperatura=0.05)
     if acta_fiscal.startswith("[Error"):
