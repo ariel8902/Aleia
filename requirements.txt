@@ -11,3 +11,4 @@ SpeechRecognition>=3.10.4
 ddgs
 duckduckgo-search
 python-docx
+openpyxl
